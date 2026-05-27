@@ -1,0 +1,383 @@
+﻿<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>俄羅斯方塊</title>
+  <style>
+    :root {
+      --bg: #111;
+      --panel: #1a1a2e;
+      --text: #f8f8ff;
+      --grid: #222;
+      --border: #3b3b58;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background: radial-gradient(circle at top, #2a2a72 0%, #0f172a 60%);
+      color: var(--text);
+    }
+    .container {
+      display: grid;
+      grid-template-columns: auto 260px;
+      gap: 24px;
+      align-items: start;
+      padding: 24px;
+    }
+    h1 {
+      margin: 0 0 16px;
+      font-size: 2rem;
+      letter-spacing: 0.08em;
+    }
+    canvas {
+      border: 8px solid var(--border);
+      background: var(--grid);
+      border-radius: 16px;
+      display: block;
+      box-shadow: 0 0 40px rgba(0, 0, 0, 0.35);
+    }
+    .info {
+      background: rgba(22, 25, 46, 0.95);
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      border-radius: 20px;
+      padding: 20px;
+      width: 260px;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.25);
+    }
+    .info p,
+    .info .status {
+      margin: 0 0 12px;
+      line-height: 1.6;
+      font-size: 0.95rem;
+    }
+    .info strong {
+      color: #ffd369;
+    }
+    .scoreboard {
+      display: grid;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .stat {
+      display: flex;
+      justify-content: space-between;
+      padding: 12px 14px;
+      background: #11131f;
+      border-radius: 14px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .controls {
+      font-size: 0.92rem;
+      color: #cbd5e1;
+    }
+    .hint {
+      margin-top: 10px;
+      padding: 10px 12px;
+      background: rgba(255, 255, 255, 0.05);
+      border-radius: 12px;
+      color: #e2e8f0;
+    }
+    .highlight {
+      color: #67e8f9;
+      font-weight: 700;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div>
+      <h1>俄羅斯方塊</h1>
+      <canvas id="tetris" width="300" height="600"></canvas>
+    </div>
+    <aside class="info">
+      <div class="scoreboard">
+        <div class="stat"><span>分數</span><strong id="score">0</strong></div>
+        <div class="stat"><span>消除</span><strong id="lines">0</strong></div>
+        <div class="stat"><span>等級</span><strong id="level">1</strong></div>
+      </div>
+      <p>使用方向鍵控制方塊，<strong>下</strong>鍵加速下落，<strong>上</strong>鍵旋轉。</p>
+      <div class="controls">
+        <p><span class="highlight">←</span> 左移</p>
+        <p><span class="highlight">→</span> 右移</p>
+        <p><span class="highlight">↓</span> 加速</p>
+        <p><span class="highlight">↑</span> 旋轉</p>
+      </div>
+      <div class="hint">遊戲開始後方塊會自動下落，填滿一整列可消除。</div>
+      <p class="status" id="status">按任意鍵開始遊戲。</p>
+    </aside>
+  </div>
+  <script>
+    const canvas = document.getElementById('tetris');
+    const ctx = canvas.getContext('2d');
+    const scoreEl = document.getElementById('score');
+    const linesEl = document.getElementById('lines');
+    const levelEl = document.getElementById('level');
+    const statusEl = document.getElementById('status');
+
+    const COLS = 10;
+    const ROWS = 20;
+    const BLOCK = 30;
+    const COLORS = ['#000000', '#ff4d6d', '#6be1ff', '#ffd166', '#8ae34a', '#9b6fff', '#ff8cf3', '#4fb7ff'];
+
+    canvas.width = COLS * BLOCK;
+    canvas.height = ROWS * BLOCK;
+    ctx.scale(BLOCK, BLOCK);
+
+    const arena = createMatrix(COLS, ROWS);
+    let player = createPlayer();
+    let dropCounter = 0;
+    let dropInterval = 1000;
+    let lastTime = 0;
+    let score = 0;
+    let lines = 0;
+    let level = 1;
+    let gameOver = false;
+    let started = false;
+
+    function createMatrix(w, h) {
+      const matrix = [];
+      while (h--) {
+        matrix.push(new Array(w).fill(0));
+      }
+      return matrix;
+    }
+
+    function createPlayer() {
+      return {
+        pos: { x: 0, y: 0 },
+        matrix: null,
+        score: 0,
+      };
+    }
+
+    function collide(arena, player) {
+      const [m, o] = [player.matrix, player.pos];
+      for (let y = 0; y < m.length; ++y) {
+        for (let x = 0; x < m[y].length; ++x) {
+          if (m[y][x] !== 0 && (arena[y + o.y] && arena[y + o.y][x + o.x]) !== 0) {
+            return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    function merge(arena, player) {
+      player.matrix.forEach((row, y) => {
+        row.forEach((value, x) => {
+          if (value !== 0) {
+            arena[y + player.pos.y][x + player.pos.x] = value;
+          }
+        });
+      });
+    }
+
+    function rotate(matrix, dir) {
+      for (let y = 0; y < matrix.length; ++y) {
+        for (let x = 0; x < y; ++x) {
+          [matrix[x][y], matrix[y][x]] = [matrix[y][x], matrix[x][y]];
+        }
+      }
+      if (dir > 0) {
+        matrix.forEach(row => row.reverse());
+      } else {
+        matrix.reverse();
+      }
+    }
+
+    function playerDrop() {
+      player.pos.y++;
+      if (collide(arena, player)) {
+        player.pos.y--;
+        merge(arena, player);
+        sweepRows();
+        playerReset();
+        updateScore();
+      }
+      dropCounter = 0;
+    }
+
+    function playerMove(offset) {
+      player.pos.x += offset;
+      if (collide(arena, player)) {
+        player.pos.x -= offset;
+      }
+    }
+
+    function playerReset() {
+      const pieces = 'TJLOSZI';
+      player.matrix = createPiece(pieces[(pieces.length * Math.random()) | 0]);
+      player.pos.y = 0;
+      player.pos.x = ((COLS / 2) | 0) - ((player.matrix[0].length / 2) | 0);
+      if (collide(arena, player)) {
+        arena.forEach(row => row.fill(0));
+        gameOver = true;
+        statusEl.textContent = '遊戲結束，重新整理頁面開始新遊戲。';
+      }
+    }
+
+    function createPiece(type) {
+      switch (type) {
+        case 'T':
+          return [
+            [0, 3, 0],
+            [3, 3, 3],
+            [0, 0, 0],
+          ];
+        case 'O':
+          return [
+            [2, 2],
+            [2, 2],
+          ];
+        case 'L':
+          return [
+            [0, 0, 0],
+            [0, 0, 4],
+            [4, 4, 4],
+          ];
+        case 'J':
+          return [
+            [0, 0, 0],
+            [5, 0, 0],
+            [5, 5, 5],
+          ];
+        case 'I':
+          return [
+            [0, 0, 0, 0],
+            [6, 6, 6, 6],
+            [0, 0, 0, 0],
+            [0, 0, 0, 0],
+          ];
+        case 'S':
+          return [
+            [0, 0, 0],
+            [0, 7, 7],
+            [7, 7, 0],
+          ];
+        case 'Z':
+          return [
+            [0, 0, 0],
+            [8, 8, 0],
+            [0, 8, 8],
+          ];
+      }
+    }
+
+    function playerRotate(dir) {
+      const pos = player.pos.x;
+      let offset = 1;
+      rotate(player.matrix, dir);
+      while (collide(arena, player)) {
+        player.pos.x += offset;
+        offset = -(offset + (offset > 0 ? 1 : -1));
+        if (offset > player.matrix[0].length) {
+          rotate(player.matrix, -dir);
+          player.pos.x = pos;
+          return;
+        }
+      }
+    }
+
+    function sweepRows() {
+      let rowCount = 0;
+      outer: for (let y = arena.length - 1; y >= 0; --y) {
+        for (let x = 0; x < arena[y].length; ++x) {
+          if (arena[y][x] === 0) {
+            continue outer;
+          }
+        }
+
+        const row = arena.splice(y, 1)[0].fill(0);
+        arena.unshift(row);
+        ++y;
+        rowCount++;
+      }
+      if (rowCount > 0) {
+        lines += rowCount;
+        score += [0, 40, 100, 300, 1200][rowCount] * level;
+        level = Math.min(15, 1 + Math.floor(lines / 10));
+        dropInterval = 1000 - (level - 1) * 60;
+      }
+    }
+
+    function draw() {
+      ctx.fillStyle = '#111';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      drawMatrix(arena, { x: 0, y: 0 });
+      drawMatrix(player.matrix, player.pos);
+    }
+
+    function drawMatrix(matrix, offset) {
+      matrix.forEach((row, y) => {
+        row.forEach((value, x) => {
+          if (value !== 0) {
+            ctx.fillStyle = COLORS[value];
+            ctx.fillRect(x + offset.x, y + offset.y, 1, 1);
+            ctx.strokeStyle = '#111';
+            ctx.lineWidth = 0.08;
+            ctx.strokeRect(x + offset.x + 0.03, y + offset.y + 0.03, 0.94, 0.94);
+          }
+        });
+      });
+    }
+
+    function updateScore() {
+      scoreEl.textContent = score;
+      linesEl.textContent = lines;
+      levelEl.textContent = level;
+    }
+
+    function update(time = 0) {
+      if (!started || gameOver) return;
+      const deltaTime = time - lastTime;
+      lastTime = time;
+      dropCounter += deltaTime;
+      if (dropCounter > dropInterval) {
+        playerDrop();
+      }
+      draw();
+      requestAnimationFrame(update);
+    }
+
+    document.addEventListener('keydown', event => {
+      if (event.key.startsWith('Arrow')) {
+        event.preventDefault();
+      }
+      if (!started) {
+        started = true;
+        statusEl.textContent = '遊戲進行中…';
+        playerReset();
+        updateScore();
+        requestAnimationFrame(update);
+      }
+      if (gameOver) return;
+      switch (event.key) {
+        case 'ArrowLeft':
+          playerMove(-1);
+          break;
+        case 'ArrowRight':
+          playerMove(1);
+          break;
+        case 'ArrowDown':
+          playerDrop();
+          break;
+        case 'ArrowUp':
+          playerRotate(1);
+          break;
+      }
+      draw();
+    });
+
+    statusEl.textContent = '按任意鍵開始遊戲。';
+    updateScore();
+  </script>
+</body>
+</html>
